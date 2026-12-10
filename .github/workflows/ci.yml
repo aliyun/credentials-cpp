@@ -142,6 +142,7 @@ jobs:
           # Run test and capture detailed error
           echo "Running test..."
           if ./tests/Release/alibabacloud_credentialsTest.exe; then
+            ./tests/Release/alibabacloud_credentialsStsTest.exe
             echo "Tests passed"
           else
             EXIT_CODE=$?
@@ -233,6 +234,7 @@ jobs:
           ls -la tests/Release/ || echo "Directory not found"
           # Run test
           ./tests/Release/alibabacloud_credentialsTest.exe
+          ./tests/Release/alibabacloud_credentialsStsTest.exe
         else
           ctest --output-on-failure --no-tests=error -C Release
         fi

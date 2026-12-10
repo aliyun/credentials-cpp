@@ -104,6 +104,7 @@ RefreshResult OIDCRoleArnProvider::doRefresh() const {
 
   // V3 format: business parameters in Query
   Darabonba::Http::Query query = {
+      {"Format", "JSON"},
       {"DurationSeconds", std::to_string(durationSeconds_)},
       {"RoleArn", roleArn_},
       {"OIDCProviderArn", oidcProviderArn_},
