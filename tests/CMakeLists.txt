@@ -1,6 +1,25 @@
 file(GLOB_RECURSE CPP_FILES "*.cpp")
+list(REMOVE_ITEM CPP_FILES "${CMAKE_CURRENT_SOURCE_DIR}/test_sts_provider.cpp")
+
+# 独立编译真实 STS provider，传输 mock 不影响生产库或其它测试。
+add_executable(${PROJECT_NAME}StsTest
+  test_sts_provider.cpp
+  ../src/AuthUtil.cpp
+  ../src/Constant.cpp
+  ../src/Model.cpp
+  ../src/provider/RefreshableProvider.cpp
+  ../src/provider/OIDCRoleArnProvider.cpp
+  ../src/provider/RamRoleArnProvider.cpp
+)
+target_include_directories(${PROJECT_NAME}StsTest PRIVATE ../include)
+target_compile_definitions(${PROJECT_NAME}StsTest
+  PRIVATE ALIBABACLOUD_CREDENTIALS_BUILD)
+target_link_libraries(${PROJECT_NAME}StsTest
+  darabonba_core CURL::libcurl OpenSSL::SSL OpenSSL::Crypto gtest_main)
+add_test(NAME ${PROJECT_NAME}StsTest COMMAND ${PROJECT_NAME}StsTest)
 
 add_executable(${PROJECT_NAME}Test ${CPP_FILES})
+add_dependencies(${PROJECT_NAME}Test ${PROJECT_NAME}StsTest)
 
 # include
 target_include_directories(${PROJECT_NAME}Test
@@ -26,6 +45,12 @@ if(WIN32 AND BUILD_SHARED_LIBS)
       $<TARGET_FILE:darabonba_core::darabonba_core>
       $<TARGET_FILE_DIR:${PROJECT_NAME}Test>
       COMMENT "Copying darabonba_core DLL to test executable directory"
+    )
+    add_custom_command(TARGET ${PROJECT_NAME}StsTest POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      $<TARGET_FILE:darabonba_core::darabonba_core>
+      $<TARGET_FILE_DIR:${PROJECT_NAME}StsTest>
+      COMMENT "复制 darabonba_core DLL 到 STS 测试目录"
     )
   endif()
 endif()
