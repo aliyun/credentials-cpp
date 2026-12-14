@@ -10,6 +10,8 @@
 namespace AlibabaCloud {
 namespace Credentials {
 
+const std::string Constant::ENV_OIDC_TOKEN = "ALIBABA_CLOUD_OIDC_TOKEN";
+
 OIDCRoleArnProvider::OIDCRoleArnProvider(std::shared_ptr<Models::Config> config,
                                          StaleValueBehavior behavior,
                                          std::shared_ptr<PrefetchStrategy> strategy)

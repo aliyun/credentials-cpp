@@ -46,7 +46,6 @@ const std::string Constant::ENV_OIDC_PROVIDER_ARN =
     "ALIBABA_CLOUD_OIDC_PROVIDER_ARN";
 const std::string Constant::ENV_OIDC_TOKEN_FILE =
     "ALIBABA_CLOUD_OIDC_TOKEN_FILE";
-const std::string Constant::ENV_OIDC_TOKEN = "ALIBABA_CLOUD_OIDC_TOKEN";
 const std::string Constant::ENV_ROLE_SESSION_NAME =
     "ALIBABA_CLOUD_ROLE_SESSION_NAME";
 

@@ -379,6 +379,11 @@ public:
     return requests_.size();
   }
 
+  std::string requestAt(std::size_t index) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return requests_.at(index);
+  }
+
   void stop() {
     stop_.store(true);
     if (listener_ >= 0) {
@@ -542,7 +547,7 @@ TEST(CredentialPathNetworkTest, CloudSsoExchangeAndCacheShareThePublicSnapshot) 
   EXPECT_EQ(server.requestCount(), 1u);
 }
 
-TEST(CredentialPathNetworkTest, OidcEnvTokenReportsEnvOidc) {
+TEST(CredentialPathNetworkTest, OidcTokenParametersOverrideEnvironmentAndFile) {
   EnvGuard guard;
   clearCredentialEnv(guard);
   disableProxyForLocalhost(guard);
@@ -550,17 +555,27 @@ TEST(CredentialPathNetworkTest, OidcEnvTokenReportsEnvOidc) {
 
   MockHttpServer server;
   server.enqueue(200, oidcCredentialsBody());
+  server.enqueue(200, oidcCredentialsBody());
   ASSERT_TRUE(server.start());
 
   auto config = emptyConfig();
   config->setRoleArn("acs:ram::100:role/demo");
   config->setOidcProviderArn("acs:ram::100:oidc-provider/demo");
   config->setStsEndpoint(server.endpoint());
+  config->setOidcTokenFilePath(temporaryFile("unused-oidc-token"));
 
-  OIDCRoleArnProvider provider(config, StaleValueBehavior::STRICT_,
-                               syncPrefetch());
-  EXPECT_EQ(provider.getCredential().getCredentialPath(), "e,w,t");
-  EXPECT_EQ(server.requestCount(), 1u);
+  OIDCRoleArnProvider fromEnvironment(config, StaleValueBehavior::STRICT_,
+                                     syncPrefetch());
+  EXPECT_EQ(fromEnvironment.getCredential().getCredentialPath(), "e,w,t");
+  ASSERT_EQ(server.requestCount(), 1u);
+  EXPECT_NE(server.requestAt(0).find("OIDCToken=env-token"), std::string::npos);
+
+  config->setOidcToken("config-token");
+  OIDCRoleArnProvider fromConfig(config, StaleValueBehavior::STRICT_,
+                                syncPrefetch());
+  EXPECT_EQ(fromConfig.getCredential().getCredentialPath(), "p,w,t");
+  ASSERT_EQ(server.requestCount(), 2u);
+  EXPECT_NE(server.requestAt(1).find("OIDCToken=config-token"), std::string::npos);
 }
 
 TEST(CredentialPathNetworkTest, OidcEnvTokenFileReportsEnvFileOidc) {
