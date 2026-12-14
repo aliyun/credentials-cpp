@@ -1,4 +1,5 @@
 #include <alibabacloud/credentials/AuthUtil.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Exception.hpp>
 #include <alibabacloud/credentials/provider/OAuthCredentialsProvider.hpp>
 #include <darabonba/Core.hpp>
@@ -16,34 +17,8 @@ bool OAuthCredentialsProvider::refreshCredential() const {
   // OAuth 2.0 Client Credentials flow
 
   // 使用 getNewRequest 创建带 User-Agent 的请求（对应 Python SDK）
-  auto req = AuthUtil::getNewRequest(tokenEndpoint_);
+  auto req = AuthUtil::getNewRequest(AuthUtil::getEndpointUrl(tokenEndpoint_));
   req.setMethod("POST");
-
-  // Extract host from token endpoint
-  size_t hostStart = tokenEndpoint_.find("://");
-  if (hostStart != std::string::npos) {
-    hostStart += 3;
-  } else {
-    hostStart = 0;
-  }
-  size_t hostEnd = tokenEndpoint_.find('/', hostStart);
-  std::string host = (hostEnd != std::string::npos)
-                         ? tokenEndpoint_.substr(hostStart, hostEnd - hostStart)
-                         : tokenEndpoint_.substr(hostStart);
-  std::string path =
-      (hostEnd != std::string::npos) ? tokenEndpoint_.substr(hostEnd) : "/";
-
-  req.getHeaders()["host"] = host;
-  req.getUrl().setHost(host);
-  if (!path.empty() && path != "/") {
-    Darabonba::Http::Query query;
-    size_t queryPos = path.find('?');
-    if (queryPos != std::string::npos) {
-      std::string queryStr = path.substr(queryPos + 1);
-      path = path.substr(0, queryPos);
-      // Parse query string if needed
-    }
-  }
 
   req.getHeaders()["Content-Type"] = "application/x-www-form-urlencoded";
 
@@ -83,30 +58,30 @@ bool OAuthCredentialsProvider::refreshCredential() const {
              : ""));
   }
 
-  // Extract OAuth token - typically access_token
-  auto accessToken = result["access_token"].get<std::string>();
+  const auto accessToken = result.value("access_token", std::string());
+  const auto accessKeyId = result.value("access_key_id", std::string());
+  const auto accessKeySecret = result.value("access_key_secret", std::string());
+  const auto securityToken = result.value("security_token", std::string());
+  const bool hasAccessKeys = !accessKeyId.empty() && !accessKeySecret.empty();
 
-  // Calculate expiration time
-  int64_t expiresIn = result.contains("expires_in")
-                          ? result["expires_in"].get<int64_t>()
-                          : 3600;
-  this->expiration_ = static_cast<int64_t>(time(nullptr)) + expiresIn;
+  Models::CredentialModel snapshot;
+  std::string material;
+  if (hasAccessKeys && !securityToken.empty()) {
+    snapshot.setAccessKeyId(accessKeyId).setAccessKeySecret(accessKeySecret)
+        .setSecurityToken(securityToken).setType(Constant::STS);
+    material = CredentialPath::TYPE_STS;
+  } else if (!accessToken.empty()) {
+    snapshot.setBearerToken(accessToken).setType(Constant::BEARER);
+    material = CredentialPath::TYPE_BEARER;
+  } else {
+    throw CredentialException(OAUTH_FETCH_ERROR_MSG + " No usable credential in the response.");
+  }
+  snapshot.setProviderName(getProviderName()).setCredentialPath(CredentialPath::appendAction(
+      inputSource_.getProviderName(), CredentialPath::ACTION_OAUTH, material));
 
-  // For OAuth, we store the access token as a bearer token
-  credential_.setBearerToken(accessToken);
-
-  // If the response includes additional credentials (some OAuth
-  // implementations)
-  if (result.contains("access_key_id")) {
-    credential_.setAccessKeyId(result["access_key_id"].get<std::string>());
-  }
-  if (result.contains("access_key_secret")) {
-    credential_.setAccessKeySecret(
-        result["access_key_secret"].get<std::string>());
-  }
-  if (result.contains("security_token")) {
-    credential_.setSecurityToken(result["security_token"].get<std::string>());
-  }
+  const int64_t expiresIn = result.value("expires_in", int64_t{3600});
+  credential_ = std::move(snapshot);
+  expiration_ = static_cast<int64_t>(time(nullptr)) + expiresIn;
 
   return true;
 }

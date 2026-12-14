@@ -25,7 +25,9 @@ bool CloudSSOCredentialsProvider::refreshCredential() const {
   };
 
   // 使用 getNewRequest 创建带 User-Agent 的请求（对应 Python SDK）
-  std::string url = "https://" + CLOUD_SSO_ENDPOINT + "/";
+  const auto endpoint = endpointOverride_.hasProviderName()
+      ? endpointOverride_.getProviderName() : CLOUD_SSO_ENDPOINT;
+  std::string url = AuthUtil::getEndpointUrl(endpoint) + "/";
   auto req = AuthUtil::getNewRequest(url);
   req.setQuery(std::move(query));
 
@@ -56,10 +58,16 @@ bool CloudSSOCredentialsProvider::refreshCredential() const {
   std::string securityToken = credential["SecurityToken"].get<std::string>();
   auto expiration = strtotime(credential["Expiration"].get<std::string>());
 
-  this->expiration_ = expiration;
-  credential_.setAccessKeyId(accessKeyId)
+  Models::CredentialModel snapshot;
+  snapshot.setAccessKeyId(accessKeyId)
       .setAccessKeySecret(accessKeySecret)
-      .setSecurityToken(securityToken);
+      .setSecurityToken(securityToken)
+      .setType(Constant::CLOUD_SSO)
+      .setProviderName(getProviderName())
+      .setCredentialPath(CredentialPath::appendAction(
+          CredentialPath::SOURCE_PARAMS, CredentialPath::ACTION_CLOUD_SSO, CredentialPath::TYPE_STS));
+  credential_ = std::move(snapshot);
+  expiration_ = expiration;
   return true;
 }
 

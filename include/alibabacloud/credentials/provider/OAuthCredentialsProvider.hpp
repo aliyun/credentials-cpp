@@ -7,6 +7,7 @@
 #include <darabonba/Env.hpp>
 
 #include <alibabacloud/credentials/Constant.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Model.hpp>
 #include <alibabacloud/credentials/provider/NeedFreshProvider.hpp>
 
@@ -31,7 +32,8 @@ public:
         regionId_(config->getRegionId()),
         connectTimeout_(config->hasConnectTimeout() ? config->getConnectTimeout() : 10000),
         readTimeout_(config->hasTimeout() ? config->getTimeout() : 5000) {
-    credential_.setType(Constant::OAUTH);
+    int explicitInputs = !config->getAccessKeyId().empty() + !config->getAccessKeySecret().empty();
+    inputSource_.setProviderName(CredentialPath::materialSource(explicitInputs, 2 - explicitInputs));
   }
 
   OAuthCredentialsProvider(const std::string &clientId,
@@ -40,7 +42,7 @@ public:
                             const std::string &regionId = "cn-hangzhou")
       : clientId_(clientId), clientSecret_(clientSecret),
         tokenEndpoint_(tokenEndpoint), regionId_(regionId) {
-    credential_.setType(Constant::OAUTH);
+    inputSource_.setProviderName(CredentialPath::SOURCE_PARAMS);
   }
 
   virtual ~OAuthCredentialsProvider() {}
@@ -55,7 +57,8 @@ private:
 
   static const std::string OAUTH_FETCH_ERROR_MSG;
 
-  mutable Models::CredentialModel credential_;
+  // Keep input provenance in the existing private model slot.
+  Models::CredentialModel inputSource_;
   std::string clientId_;
   std::string clientSecret_;
   std::string tokenEndpoint_;

@@ -104,6 +104,32 @@ TEST(ConfigTest, EmptyCheckWithNewFields) {
   EXPECT_FALSE(config2.empty());
 }
 
+TEST(ConfigTest, OidcTokenAndProxyKeepConfigNonemptyWithoutDefaults) {
+  Models::Config config;
+  config.deleteDurationSeconds();
+  config.deleteStsEndpoint();
+  config.deleteRegionId();
+  config.deleteEnableVpc();
+  config.deleteTimeout();
+  config.deleteConnectTimeout();
+  config.deleteDisableIMDSv1();
+  config.deleteEnableIMDSv2();
+  config.deleteMetadataTokenDuration();
+  config.deleteReuseLastProviderEnabled();
+  ASSERT_TRUE(config.empty());
+
+  config.setOidcToken("test-oidc-token");
+  EXPECT_FALSE(config.empty());
+  EXPECT_EQ("test-oidc-token", Models::Config(config.toMap()).getOidcToken());
+  config.deleteOidcToken();
+
+  config.setProxy("http://127.0.0.1:8080");
+  EXPECT_FALSE(config.empty());
+  EXPECT_EQ("http://127.0.0.1:8080", Models::Config(config.toMap()).getProxy());
+  config.deleteProxy();
+  EXPECT_TRUE(config.empty());
+}
+
 // ==================== Constant Tests for New Types ====================
 
 TEST(ConstantTest, CloudSSOType) {

@@ -48,6 +48,10 @@ public:
       StaleValueBehavior behavior = StaleValueBehavior::ALLOW_,
       std::shared_ptr<PrefetchStrategy> strategy = std::make_shared<NonBlockingPrefetch>());
 
+  EcsRamRoleProvider(const std::string &roleName, bool disableIMDSv1, bool asyncUpdateEnabled,
+                     StaleValueBehavior behavior, std::shared_ptr<PrefetchStrategy> strategy,
+                     const std::string &metadataHost);
+
   virtual ~EcsRamRoleProvider();
 
   /**
@@ -128,6 +132,11 @@ private:
    */
   std::string getMetadataToken() const;
 
+  /**
+   * @brief Metadata service host (defaults to 100.100.100.200)
+   */
+  std::string metadataServiceHost() const;
+
   // URL constants
   static const std::string URL_IN_ECS_META_DATA;
   static const std::string URL_IN_ECS_METADATA_TOKEN;
@@ -138,6 +147,7 @@ private:
   static const std::string ECS_METADATA_TOKEN_FETCH_ERROR_MSG;
 
   // Member variables
+  // Optional host follows a NUL separator in the existing role storage.
   mutable std::string roleName_;
   mutable bool disableIMDSv1_;
   mutable std::atomic<bool> shouldRefresh_;

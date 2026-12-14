@@ -4,7 +4,10 @@
 #include <memory>
 #include <string>
 
+#include <darabonba/Env.hpp>
+
 #include <alibabacloud/credentials/Constant.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Model.hpp>
 #include <alibabacloud/credentials/provider/Provider.hpp>
 
@@ -14,15 +17,35 @@ namespace Credentials {
 class ALIBABACLOUD_CREDENTIALS_EXPORT AccessKeyProvider : public Provider {
 public:
   AccessKeyProvider(std::shared_ptr<Models::Config> config) {
-    credential_.setAccessKeyId(config->getAccessKeyId())
-        .setAccessKeySecret(config->getAccessKeySecret())
-        .setType(Constant::ACCESS_KEY);
-  }
-  AccessKeyProvider(const std::string &accessKeyId,
-                    const std::string &accessKeySecret) {
+    std::string accessKeyId = config->getAccessKeyId();
+    std::string accessKeySecret = config->getAccessKeySecret();
+    int explicitCount = 0;
+    int envCount = 0;
+    if (accessKeyId.empty()) {
+      accessKeyId = Darabonba::Env::getEnv("ALIBABA_CLOUD_ACCESS_KEY_ID");
+      ++envCount;
+    } else {
+      ++explicitCount;
+    }
+    if (accessKeySecret.empty()) {
+      accessKeySecret = Darabonba::Env::getEnv("ALIBABA_CLOUD_ACCESS_KEY_SECRET");
+      ++envCount;
+    } else {
+      ++explicitCount;
+    }
     credential_.setAccessKeyId(accessKeyId)
         .setAccessKeySecret(accessKeySecret)
-        .setType(Constant::ACCESS_KEY);
+        .setType(Constant::ACCESS_KEY)
+        .setCredentialPath(CredentialPath::materialSource(explicitCount, envCount) +
+                           "," + CredentialPath::TYPE_AK);
+  }
+  AccessKeyProvider(
+      const std::string &accessKeyId, const std::string &accessKeySecret,
+      const std::string &source = CredentialPath::SOURCE_PARAMS) {
+    credential_.setAccessKeyId(accessKeyId)
+        .setAccessKeySecret(accessKeySecret)
+        .setType(Constant::ACCESS_KEY)
+        .setCredentialPath(source + "," + CredentialPath::TYPE_AK);
   }
   virtual ~AccessKeyProvider() {}
 

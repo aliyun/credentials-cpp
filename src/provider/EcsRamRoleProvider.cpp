@@ -1,4 +1,5 @@
 #include <alibabacloud/credentials/AuthUtil.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Exception.hpp>
 #include <alibabacloud/credentials/provider/EcsRamRoleProvider.hpp>
 #include <alibabacloud/credentials/provider/EcsScheduler.hpp>
@@ -110,6 +111,13 @@ EcsRamRoleProvider::EcsRamRoleProvider(
 EcsRamRoleProvider::EcsRamRoleProvider(
     const std::string &roleName, bool disableIMDSv1, bool asyncUpdateEnabled,
     StaleValueBehavior behavior, std::shared_ptr<PrefetchStrategy> strategy)
+    : EcsRamRoleProvider(roleName, disableIMDSv1, asyncUpdateEnabled, behavior,
+                         std::move(strategy), "") {}
+
+EcsRamRoleProvider::EcsRamRoleProvider(
+    const std::string &roleName, bool disableIMDSv1, bool asyncUpdateEnabled,
+    StaleValueBehavior behavior, std::shared_ptr<PrefetchStrategy> strategy,
+    const std::string &metadataHost)
     : RefreshableProvider(behavior, strategy), roleName_(roleName),
       disableIMDSv1_(disableIMDSv1), shouldRefresh_(false),
       asyncUpdateEnabled_(asyncUpdateEnabled),
@@ -135,14 +143,22 @@ EcsRamRoleProvider::EcsRamRoleProvider(
                       (imdsv1Disabled == "true" || imdsv1Disabled == "TRUE"));
   }
 
+  if (!metadataHost.empty()) {
+    roleName_.append(1, '\0').append(metadataHost);
+  }
   // 注册到全局调度器
   registerWithScheduler();
 }
 
 // 获取 IMDSv2 Token
+std::string EcsRamRoleProvider::metadataServiceHost() const {
+  const auto split = roleName_.find('\0');
+  return split == std::string::npos ? META_DATA_SERVICE_HOST : roleName_.substr(split + 1);
+}
+
 std::string EcsRamRoleProvider::getMetadataToken() const {
   std::string url =
-      "http://" + META_DATA_SERVICE_HOST + URL_IN_ECS_METADATA_TOKEN;
+      "http://" + metadataServiceHost() + URL_IN_ECS_METADATA_TOKEN;
 
   auto req = AuthUtil::getNewRequest(url);
   req.setMethod("PUT");
@@ -246,14 +262,15 @@ std::string EcsRamRoleProvider::getMetadata(const std::string &url) const {
 
 // 刷新凭据
 RefreshResult EcsRamRoleProvider::doRefresh() const {
-  std::string roleNameToUse = roleName_;
+  const auto split = roleName_.find('\0');
+  std::string roleNameToUse = roleName_.substr(0, split);
   if (roleNameToUse.empty()) {
     roleNameToUse = getRoleName();
-    roleName_ = roleNameToUse;
+    roleName_.insert(0, roleNameToUse);
   }
 
   std::string url =
-      "http://" + META_DATA_SERVICE_HOST + URL_IN_ECS_META_DATA + roleNameToUse;
+      "http://" + metadataServiceHost() + URL_IN_ECS_META_DATA + roleNameToUse;
   std::string body = getMetadata(url);
   auto result = Darabonba::Json::parse(body);
 
@@ -277,7 +294,10 @@ RefreshResult EcsRamRoleProvider::doRefresh() const {
       .setAccessKeyId(accessKeyId)
       .setAccessKeySecret(accessKeySecret)
       .setSecurityToken(securityToken)
-      .setProviderName(getProviderName());
+      .setProviderName(getProviderName())
+      .setCredentialPath(CredentialPath::appendAction(
+          CredentialPath::SOURCE_INSTANCE, CredentialPath::ACTION_INSTANCE_ROLE,
+          CredentialPath::TYPE_STS));
 
   shouldRefresh_ = true;
 
@@ -286,7 +306,7 @@ RefreshResult EcsRamRoleProvider::doRefresh() const {
 
 // 获取角色名
 std::string EcsRamRoleProvider::getRoleName() const {
-  std::string url = "http://" + META_DATA_SERVICE_HOST + URL_IN_ECS_META_DATA;
+  std::string url = "http://" + metadataServiceHost() + URL_IN_ECS_META_DATA;
   return getMetadata(url);
 }
 

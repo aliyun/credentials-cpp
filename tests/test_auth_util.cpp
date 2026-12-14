@@ -189,7 +189,7 @@ TEST_F(AuthUtilTest, ClientTypeReadsEnvironmentEachTime) {
 
 TEST_F(AuthUtilTest, GetSDKVersion) {
   std::string version = AuthUtil::getSDKVersion();
-  EXPECT_EQ("0.1.1", version);
+  EXPECT_EQ("0.1.2", version);
   EXPECT_FALSE(version.empty());
 }
 

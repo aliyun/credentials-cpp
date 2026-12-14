@@ -6,6 +6,7 @@ add_executable(${PROJECT_NAME}StsTest
   test_sts_provider.cpp
   ../src/AuthUtil.cpp
   ../src/Constant.cpp
+  ../src/CredentialPath.cpp
   ../src/Model.cpp
   ../src/provider/RefreshableProvider.cpp
   ../src/provider/OIDCRoleArnProvider.cpp

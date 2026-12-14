@@ -18,6 +18,40 @@ class AuthUtil;
 namespace AlibabaCloud {
 namespace Credentials {
 namespace Models {
+namespace detail {
+// Metadata follows copies of the existing shared string without adding fields
+// to the exported model layout. Old binaries still see the original string.
+struct StringMetadata {
+  std::string value;
+  void operator()(std::string *text) const { delete text; }
+};
+
+inline const StringMetadata *metadata(const std::shared_ptr<std::string> &slot) {
+  return std::get_deleter<StringMetadata>(slot);
+}
+
+inline void setMetadata(std::shared_ptr<std::string> &slot, std::string value) {
+  slot = std::shared_ptr<std::string>(slot ? new std::string(*slot) : nullptr,
+                                      StringMetadata{std::move(value)});
+}
+
+inline void clearMetadata(std::shared_ptr<std::string> &slot) {
+  if (metadata(slot)) {
+    slot = slot ? std::make_shared<std::string>(*slot) : nullptr;
+  }
+}
+
+inline void clearPrimary(std::shared_ptr<std::string> &slot) {
+  const auto *extra = metadata(slot);
+  slot = extra ? std::shared_ptr<std::string>(nullptr, *extra) : nullptr;
+}
+
+inline void setPrimary(std::shared_ptr<std::string> &slot, std::string value) {
+  const auto *extra = metadata(slot);
+  slot = extra ? std::shared_ptr<std::string>(new std::string(std::move(value)), *extra)
+               : std::make_shared<std::string>(std::move(value));
+}
+} // namespace detail
 class ALIBABACLOUD_CREDENTIALS_EXPORT CredentialModel : public Darabonba::Model {
 public:
   friend void to_json(Darabonba::Json &j, const CredentialModel &obj) {
@@ -27,6 +61,7 @@ public:
     DARABONBA_PTR_TO_JSON(bearerToken, bearerToken_);
     DARABONBA_PTR_TO_JSON(type, type_);
     DARABONBA_PTR_TO_JSON(providerName, providerName_);
+    if (obj.hasCredentialPath()) j["credentialPath"] = obj.getCredentialPath();
   };
   friend void from_json(const Darabonba::Json &j, CredentialModel &obj) {
     DARABONBA_PTR_FROM_JSON(accessKeyId, accessKeyId_);
@@ -34,7 +69,14 @@ public:
     DARABONBA_PTR_FROM_JSON(securityToken, securityToken_);
     DARABONBA_PTR_FROM_JSON(bearerToken, bearerToken_);
     DARABONBA_PTR_FROM_JSON(type, type_);
-    DARABONBA_PTR_FROM_JSON(providerName, providerName_);
+    if (j.count("providerName")) {
+      if (j["providerName"].is_null()) obj.deleteProviderName();
+      else obj.setProviderName(Darabonba::detail::safe_convert<std::string>(j["providerName"]));
+    }
+    if (j.count("credentialPath")) {
+      if (j["credentialPath"].is_null()) obj.deleteCredentialPath();
+      else obj.setCredentialPath(Darabonba::detail::safe_convert<std::string>(j["credentialPath"]));
+    }
   };
   CredentialModel() = default;
   CredentialModel(const CredentialModel &) = default;
@@ -56,7 +98,8 @@ public:
   virtual bool empty() const override {
     return this->accessKeyId_ == nullptr && this->accessKeySecret_ == nullptr &&
            this->securityToken_ == nullptr && this->bearerToken_ == nullptr &&
-           this->type_ == nullptr && this->providerName_ == nullptr;
+           this->type_ == nullptr && this->providerName_ == nullptr &&
+           !hasCredentialPath();
   };
   // accessKeyId Field Functions
   bool hasAccessKeyId() const { return this->accessKeyId_ != nullptr; };
@@ -108,13 +151,26 @@ public:
 
   // providerName Field Functions
   bool hasProviderName() const { return this->providerName_ != nullptr; };
-  void deleteProviderName() { this->providerName_ = nullptr; };
+  void deleteProviderName() { detail::clearPrimary(providerName_); };
   inline string getProviderName() const {
     DARABONBA_PTR_GET_DEFAULT(providerName_, "")
   };
   inline CredentialModel &setProviderName(string providerName) {
-    DARABONBA_PTR_SET_VALUE(providerName_, providerName)
+    detail::setPrimary(providerName_, std::move(providerName));
+    return *this;
   };
+
+  // credentialPath Field Functions
+  bool hasCredentialPath() const { return detail::metadata(providerName_) != nullptr; }
+  void deleteCredentialPath() { detail::clearMetadata(providerName_); }
+  string getCredentialPath() const {
+    const auto *path = detail::metadata(providerName_);
+    return path ? path->value : "";
+  }
+  CredentialModel &setCredentialPath(string credentialPath) {
+    detail::setMetadata(providerName_, std::move(credentialPath));
+    return *this;
+  }
 
 protected:
   // accesskey id
@@ -158,6 +214,7 @@ public:
     DARABONBA_PTR_TO_JSON(host, host_);
     DARABONBA_PTR_TO_JSON(oidcProviderArn, oidcProviderArn_);
     DARABONBA_PTR_TO_JSON(oidcTokenFilePath, oidcTokenFilePath_);
+    if (obj.hasOidcToken()) j["oidcToken"] = obj.getOidcToken();
     DARABONBA_PTR_TO_JSON(proxy, proxy_);
     DARABONBA_PTR_TO_JSON(enableVpc, enableVpc_);
     DARABONBA_PTR_TO_JSON(timeout, timeout_);
@@ -188,7 +245,14 @@ public:
     DARABONBA_PTR_FROM_JSON(regionId, regionId_);
     DARABONBA_PTR_FROM_JSON(host, host_);
     DARABONBA_PTR_FROM_JSON(oidcProviderArn, oidcProviderArn_);
-    DARABONBA_PTR_FROM_JSON(oidcTokenFilePath, oidcTokenFilePath_);
+    if (j.count("oidcTokenFilePath")) {
+      if (j["oidcTokenFilePath"].is_null()) obj.deleteOidcTokenFilePath();
+      else obj.setOidcTokenFilePath(Darabonba::detail::safe_convert<std::string>(j["oidcTokenFilePath"]));
+    }
+    if (j.count("oidcToken")) {
+      if (j["oidcToken"].is_null()) obj.deleteOidcToken();
+      else obj.setOidcToken(Darabonba::detail::safe_convert<std::string>(j["oidcToken"]));
+    }
     DARABONBA_PTR_FROM_JSON(proxy, proxy_);
     DARABONBA_PTR_FROM_JSON(enableVpc, enableVpc_);
     DARABONBA_PTR_FROM_JSON(timeout, timeout_);
@@ -229,7 +293,8 @@ public:
            this->stsRegionId_ == nullptr && this->externalId_ == nullptr &&
            this->regionId_ == nullptr && this->host_ == nullptr &&
            this->oidcProviderArn_ == nullptr &&
-           this->oidcTokenFilePath_ == nullptr && this->proxy_ == nullptr &&
+           this->oidcTokenFilePath_ == nullptr && !hasOidcToken() &&
+           this->proxy_ == nullptr &&
            this->enableVpc_ == nullptr && this->timeout_ == nullptr &&
            this->connectTimeout_ == nullptr &&
            this->disableIMDSv1_ == nullptr &&
@@ -431,13 +496,26 @@ public:
   bool hasOidcTokenFilePath() const {
     return this->oidcTokenFilePath_ != nullptr;
   };
-  void deleteOidcTokenFilePath() { this->oidcTokenFilePath_ = nullptr; };
+  void deleteOidcTokenFilePath() { detail::clearPrimary(oidcTokenFilePath_); };
   inline string getOidcTokenFilePath() const {
     DARABONBA_PTR_GET_DEFAULT(oidcTokenFilePath_, "")
   };
   inline Config &setOidcTokenFilePath(string oidcTokenFilePath) {
-    DARABONBA_PTR_SET_VALUE(oidcTokenFilePath_, oidcTokenFilePath)
+    detail::setPrimary(oidcTokenFilePath_, std::move(oidcTokenFilePath));
+    return *this;
   };
+
+  // oidcToken Field Functions
+  bool hasOidcToken() const { return detail::metadata(oidcTokenFilePath_) != nullptr; }
+  void deleteOidcToken() { detail::clearMetadata(oidcTokenFilePath_); }
+  string getOidcToken() const {
+    const auto *token = detail::metadata(oidcTokenFilePath_);
+    return token ? token->value : "";
+  }
+  Config &setOidcToken(string oidcToken) {
+    detail::setMetadata(oidcTokenFilePath_, std::move(oidcToken));
+    return *this;
+  }
 
   // proxy Field Functions
   bool hasProxy() const { return this->proxy_ != nullptr; };

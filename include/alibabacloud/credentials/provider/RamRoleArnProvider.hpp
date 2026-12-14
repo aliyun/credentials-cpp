@@ -31,6 +31,24 @@ public:
                      StaleValueBehavior behavior = StaleValueBehavior::STRICT_,
                      std::shared_ptr<PrefetchStrategy> strategy = std::make_shared<NonBlockingPrefetch>());
 
+  /**
+   * @brief Construct from an inner credentials provider.
+   *
+   * The inner provider supplies the base material for AssumeRole on every
+   * refresh. Its credential path is extended with ",r,t" so the returned
+   * snapshot reports the complete acquisition chain (for example
+   * "e,a,r,t"). Nested providers keep every observed action in order.
+   */
+  RamRoleArnProvider(std::shared_ptr<Provider> innerProvider,
+                     const std::string &roleArn,
+                     const std::string &roleSessionName = "credentials-cpp-session",
+                     std::shared_ptr<std::string> policy = nullptr,
+                     int64_t durationSeconds = 3600,
+                     const std::string &regionId = "cn-hangzhou",
+                     const std::string &stsEndpoint = "sts.aliyuncs.com",
+                     StaleValueBehavior behavior = StaleValueBehavior::STRICT_,
+                     std::shared_ptr<PrefetchStrategy> strategy = std::make_shared<NonBlockingPrefetch>());
+
   virtual ~RamRoleArnProvider() = default;
 
   /**
@@ -50,6 +68,14 @@ protected:
   int64_t getStaleTime(int64_t expiration) const;
 
 private:
+  /**
+   * @brief Resolve the base material and its credential path for one refresh.
+   */
+  void resolveBaseCredential(std::string &accessKeyId,
+                             std::string &accessKeySecret,
+                             std::string &securityToken,
+                             std::string &credentialPath) const;
+
   std::string accessKeyId_;
   std::string accessKeySecret_;
   std::string roleArn_;

@@ -7,6 +7,7 @@
 #include <darabonba/Env.hpp>
 
 #include <alibabacloud/credentials/Constant.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Model.hpp>
 #include <alibabacloud/credentials/provider/NeedFreshProvider.hpp>
 
@@ -25,13 +26,15 @@ public:
         regionId_(config->getRegionId()),
         connectTimeout_(config->hasConnectTimeout() ? config->getConnectTimeout() : 10000),
         readTimeout_(config->hasTimeout() ? config->getTimeout() : 5000) {
-    credential_.setType(Constant::CLOUD_SSO);
+    if (!config->getStsEndpoint().empty() && config->getStsEndpoint() != "sts.aliyuncs.com") {
+      endpointOverride_.setProviderName(config->getStsEndpoint());
+    }
   }
 
   CloudSSOCredentialsProvider(const std::string &roleName,
                                const std::string &regionId = "cn-hangzhou")
       : roleName_(roleName), regionId_(regionId) {
-    credential_.setType(Constant::CLOUD_SSO);
+
   }
 
   virtual ~CloudSSOCredentialsProvider() {}
@@ -47,7 +50,8 @@ private:
   static const std::string CLOUD_SSO_ENDPOINT;
   static const std::string CLOUD_SSO_FETCH_ERROR_MSG;
 
-  mutable Models::CredentialModel credential_;
+  // Reuse the former private model slot to keep the provider layout.
+  Models::CredentialModel endpointOverride_;
   std::string roleName_;
   std::string regionId_ = "cn-hangzhou";
   int64_t connectTimeout_ = 10000;  // Connection timeout in milliseconds

@@ -3,6 +3,7 @@
 
 #include <memory>
 
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Exception.hpp>
 
 #include <alibabacloud/credentials/provider/Provider.hpp>
@@ -30,7 +31,11 @@ public:
     if (provider_ == nullptr) {
       throw CredentialException(std::string("Can't create the ProfileProvider."));
     }
-    return provider_->getCredential();
+    Models::CredentialModel credential = provider_->getCredential();
+    credential.setCredentialPath(CredentialPath::fromProfile(
+        credential.getCredentialPath(), CredentialPath::SOURCE_SDK,
+        credential.getSecurityToken()));
+    return credential;
   }
   
   /**

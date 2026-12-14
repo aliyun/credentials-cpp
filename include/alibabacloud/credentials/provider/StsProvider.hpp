@@ -4,7 +4,10 @@
 #include <memory>
 #include <string>
 
+#include <darabonba/Env.hpp>
+
 #include <alibabacloud/credentials/Constant.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Model.hpp>
 #include <alibabacloud/credentials/provider/Provider.hpp>
 
@@ -15,18 +18,45 @@ namespace Credentials {
 class ALIBABACLOUD_CREDENTIALS_EXPORT StsProvider : public Provider {
 public:
   StsProvider(std::shared_ptr<Models::Config> config) {
-    credential_.setAccessKeyId(config->getAccessKeyId())
-        .setAccessKeySecret(config->getAccessKeySecret())
-        .setSecurityToken(config->getSecurityToken())
-        .setType(Constant::STS);
-  }
-  StsProvider(const std::string &accessKeyId,
-              const std::string &accessKeySecret,
-              const std::string &securityToken) {
+    std::string accessKeyId = config->getAccessKeyId();
+    std::string accessKeySecret = config->getAccessKeySecret();
+    std::string securityToken = config->getSecurityToken();
+    int explicitCount = 0;
+    int envCount = 0;
+    if (accessKeyId.empty()) {
+      accessKeyId = Darabonba::Env::getEnv("ALIBABA_CLOUD_ACCESS_KEY_ID");
+      ++envCount;
+    } else {
+      ++explicitCount;
+    }
+    if (accessKeySecret.empty()) {
+      accessKeySecret = Darabonba::Env::getEnv("ALIBABA_CLOUD_ACCESS_KEY_SECRET");
+      ++envCount;
+    } else {
+      ++explicitCount;
+    }
+    if (securityToken.empty()) {
+      securityToken = Darabonba::Env::getEnv("ALIBABA_CLOUD_SECURITY_TOKEN");
+      ++envCount;
+    } else {
+      ++explicitCount;
+    }
     credential_.setAccessKeyId(accessKeyId)
         .setAccessKeySecret(accessKeySecret)
         .setSecurityToken(securityToken)
-        .setType(Constant::STS);
+        .setType(Constant::STS)
+        .setCredentialPath(CredentialPath::materialSource(explicitCount, envCount) +
+                           "," + CredentialPath::TYPE_STS);
+  }
+  StsProvider(
+      const std::string &accessKeyId, const std::string &accessKeySecret,
+      const std::string &securityToken,
+      const std::string &source = CredentialPath::SOURCE_PARAMS) {
+    credential_.setAccessKeyId(accessKeyId)
+        .setAccessKeySecret(accessKeySecret)
+        .setSecurityToken(securityToken)
+        .setType(Constant::STS)
+        .setCredentialPath(source + "," + CredentialPath::TYPE_STS);
   }
 
   virtual ~StsProvider() {}

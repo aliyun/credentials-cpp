@@ -1,6 +1,7 @@
 #include <darabonba/Core.hpp>
 
 #include <alibabacloud/credentials/AuthUtil.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Exception.hpp>
 #include <alibabacloud/credentials/provider/URLProvider.hpp>
 
@@ -71,7 +72,8 @@ RefreshResult URLProvider::doRefresh() const {
       .setAccessKeySecret(result["AccessKeySecret"].get<std::string>())
       .setSecurityToken(result["SecurityToken"].get<std::string>())
       .setType(Constant::URL_STS)
-      .setProviderName(getProviderName());
+      .setProviderName(getProviderName())
+      .setCredentialPath(CredentialPath::SOURCE_URI + "," + CredentialPath::TYPE_STS);
 
   // Calculate stale time (expiration - 15 minutes)
   int64_t staleTime = getStaleTime(expiration);
