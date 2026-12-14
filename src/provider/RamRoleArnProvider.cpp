@@ -82,6 +82,7 @@ int64_t RamRoleArnProvider::getStaleTime(int64_t expiration) const {
 
 RefreshResult RamRoleArnProvider::doRefresh() const {
   Darabonba::Http::Query query = {
+      {"Format", "JSON"},
       {"DurationSeconds", std::to_string(durationSeconds_)},
       {"RoleArn", roleArn_},
       {"RoleSessionName", roleSessionName_},
@@ -157,7 +158,8 @@ RefreshResult RamRoleArnProvider::doRefresh() const {
     throw CredentialException(Darabonba::Stream::readAsString(resp->getBody()));
   }
   auto result = Darabonba::Stream::readAsJSON(resp->getBody());
-  if (result["Code"].get<std::string>() != "Success") {
+  if (result.contains("Code") &&
+      result["Code"].get<std::string>() != "Success") {
     throw CredentialException(result.dump());
   }
   auto &credential = result["Credentials"];

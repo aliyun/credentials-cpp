@@ -28,5 +28,6 @@ case "$(uname -s)" in
 esac
 llvm-profdata merge -sparse "$profiles"/*.profraw -o "$build_dir/coverage.profdata"
 llvm-cov export "$library" -object "$build_dir/tests/alibabacloud_credentialsTest" \
+  -object "$build_dir/tests/alibabacloud_credentialsStsTest" \
   -instr-profile="$build_dir/coverage.profdata" -format=lcov "$PWD/src" "$PWD/include" \
   > "$build_dir/coverage.lcov"
