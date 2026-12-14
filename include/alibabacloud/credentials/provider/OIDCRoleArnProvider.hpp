@@ -29,6 +29,13 @@ public:
                       StaleValueBehavior behavior = StaleValueBehavior::STRICT_,
                       std::shared_ptr<PrefetchStrategy> strategy = std::make_shared<NonBlockingPrefetch>());
 
+  OIDCRoleArnProvider(const std::string &roleArn, const std::string &oidcProviderArn,
+                      const std::string &oidcTokenFilePath, const std::string &roleSessionName,
+                      std::shared_ptr<std::string> policy, int64_t durationSeconds,
+                      const std::string &regionId, const std::string &stsEndpoint,
+                      StaleValueBehavior behavior, std::shared_ptr<PrefetchStrategy> strategy,
+                      const std::string &oidcToken);
+
   virtual ~OIDCRoleArnProvider() = default;
 
   /**
@@ -47,13 +54,15 @@ protected:
 private:
   std::string roleArn_;
   std::string oidcProviderArn_;
-  std::string oidcTokenFilePath_;
+  std::string oidcTokenInput_;
   std::string roleSessionName_;
   std::shared_ptr<std::string> policy_ = nullptr;
   int64_t durationSeconds_ = 3600;
   std::string regionId_ = "cn-hangzhou";
   std::string stsEndpoint_ = "sts.aliyuncs.com";
+  enum class TokenInput : unsigned char { EnvironmentFile, ConfiguredFile, EnvironmentToken, ConfiguredToken };
   bool enableVpc_ = false;
+  TokenInput tokenInput_ = TokenInput::EnvironmentFile;
   int64_t connectTimeout_ = 10000;  // Connection timeout in milliseconds
   int64_t readTimeout_ = 5000;      // Read timeout in milliseconds
 };

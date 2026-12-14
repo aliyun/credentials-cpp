@@ -26,12 +26,12 @@ std::string AuthUtil::generateSessionName() {
 /**
  * @brief Get SDK version from CMake project version
  *
- * Returns version string, default "0.1.1" (from CMakeLists.txt)
+ * Returns version string, default "0.1.2" (from CMakeLists.txt)
  */
 std::string AuthUtil::getSDKVersion() {
-  // Version is defined in CMakeLists.txt: VERSION "0.1.1"
+  // Version is defined in CMakeLists.txt: VERSION "0.1.2"
   // In production, this could be generated during build time
-  return "0.1.1";
+  return "0.1.2";
 }
 
 /**
@@ -155,6 +155,32 @@ AuthUtil::getNewRequest(const std::string &url,
   req.getHeaders()["User-Agent"] = getUserAgent(customUserAgent);
 
   return req;
+}
+
+std::string AuthUtil::getEndpointUrl(const std::string &endpoint) {
+  std::string url = endpoint;
+  const std::string scheme("://");
+  if (url.find(scheme) == std::string::npos) {
+    url = "https://" + url;
+  }
+  while (!url.empty() && url[url.size() - 1] == '/') {
+    url.erase(url.size() - 1);
+  }
+  return url;
+}
+
+std::string AuthUtil::getEndpointHost(const std::string &endpoint) {
+  std::string host = endpoint;
+  const std::string scheme("://");
+  const size_t pos = host.find(scheme);
+  if (pos != std::string::npos) {
+    host = host.substr(pos + scheme.size());
+  }
+  const size_t slash = host.find('/');
+  if (slash != std::string::npos) {
+    host = host.substr(0, slash);
+  }
+  return host;
 }
 
 } // namespace Credentials

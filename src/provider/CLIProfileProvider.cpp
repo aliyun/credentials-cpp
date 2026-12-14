@@ -1,4 +1,5 @@
 #include <alibabacloud/credentials/AuthUtil.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Constant.hpp>
 #include <alibabacloud/credentials/Model.hpp>
 #include <alibabacloud/credentials/provider/AccessKeyProvider.hpp>
@@ -335,7 +336,10 @@ private:
       }
       Models::CredentialModel credential;
       credential.setAccessKeyId(keyId).setAccessKeySecret(secret).setSecurityToken(securityToken)
-          .setType(Constant::CLOUD_SSO);
+          .setType(Constant::CLOUD_SSO)
+          .setCredentialPath(CredentialPath::appendAction(
+              CredentialPath::SOURCE_PARAMS, CredentialPath::ACTION_CLOUD_SSO,
+              CredentialPath::TYPE_STS));
       credential_ = std::move(credential);
       expiration_ = expiration;
       return true;
@@ -622,9 +626,17 @@ Models::CredentialModel CLIProfileProvider::getCredential() const {
     if (!cached || !cached->matches(*shared)) {
       provider_ = std::move(provider);
     }
-    return provider_->getCredential();
+    Models::CredentialModel credential = provider_->getCredential();
+    credential.setCredentialPath(CredentialPath::fromProfile(
+        credential.getCredentialPath(), CredentialPath::SOURCE_CLI,
+        credential.getSecurityToken()));
+    return credential;
   }
-  return provider->getCredential();
+  Models::CredentialModel credential = provider->getCredential();
+  credential.setCredentialPath(CredentialPath::fromProfile(
+      credential.getCredentialPath(), CredentialPath::SOURCE_CLI,
+      credential.getSecurityToken()));
+  return credential;
 }
 
 /**

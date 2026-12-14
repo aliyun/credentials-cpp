@@ -7,14 +7,31 @@
 #include <darabonba/signature/Signer.hpp>
 
 #include <alibabacloud/credentials/AuthUtil.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Exception.hpp>
 #include <alibabacloud/credentials/provider/RamRoleArnProvider.hpp>
+#include <alibabacloud/credentials/provider/StsProvider.hpp>
 #include <darabonba/Core.hpp>
 #include <darabonba/http/Query.hpp>
 #include <memory>
 
 namespace AlibabaCloud {
 namespace Credentials {
+namespace {
+// The policy pointer keeps the composed provider alive without extending the
+// exported provider's layout. The visible pointer still denotes the policy.
+struct RoleUpstream {
+  std::shared_ptr<std::string> policy;
+  std::shared_ptr<Provider> provider;
+  void operator()(std::string *) const {}
+};
+
+std::shared_ptr<std::string> rolePolicyWithUpstream(
+    std::shared_ptr<std::string> policy, std::shared_ptr<Provider> upstream) {
+  auto *value = policy.get();
+  return std::shared_ptr<std::string>(value, RoleUpstream{std::move(policy), std::move(upstream)});
+}
+} // namespace
 
 RamRoleArnProvider::RamRoleArnProvider(std::shared_ptr<Models::Config> config,
                                        StaleValueBehavior behavior,
@@ -41,6 +58,9 @@ RamRoleArnProvider::RamRoleArnProvider(std::shared_ptr<Models::Config> config,
       enableVpc_(config->hasEnableVpc() ? config->getEnableVpc() : false),
       connectTimeout_(config->hasConnectTimeout() ? config->getConnectTimeout() : 10000),
       readTimeout_(config->hasTimeout() ? config->getTimeout() : 5000) {
+  if (!config->getSecurityToken().empty()) {
+    policy_ = rolePolicyWithUpstream(std::move(policy_), std::make_shared<StsProvider>(config));
+  }
   if (roleArn_.empty()) {
     throw CredentialException(std::string("RoleArn cannot be empty."));
   }
@@ -73,6 +93,52 @@ RamRoleArnProvider::RamRoleArnProvider(const std::string &accessKeyId,
   }
 }
 
+RamRoleArnProvider::RamRoleArnProvider(std::shared_ptr<Provider> innerProvider,
+                                       const std::string &roleArn,
+                                       const std::string &roleSessionName,
+                                       std::shared_ptr<std::string> policy,
+                                       int64_t durationSeconds,
+                                       const std::string &regionId,
+                                       const std::string &stsEndpoint,
+                                       StaleValueBehavior behavior,
+                                       std::shared_ptr<PrefetchStrategy> strategy)
+    : RefreshableProvider(behavior, strategy),
+      roleArn_(roleArn),
+      roleSessionName_(roleSessionName.empty() ? "credentials-cpp-session" : roleSessionName),
+      policy_(policy),
+      durationSeconds_(durationSeconds > 0 ? durationSeconds : 3600),
+      regionId_(regionId.empty() ? "cn-hangzhou" : regionId),
+      stsEndpoint_(stsEndpoint.empty() ? "sts.aliyuncs.com" : stsEndpoint),
+      enableVpc_(false),
+      connectTimeout_(10000),
+      readTimeout_(5000) {
+  if (roleArn_.empty()) {
+    throw CredentialException(std::string("RoleArn cannot be empty."));
+  }
+  if (!innerProvider) {
+    throw CredentialException(std::string("Inner provider cannot be null."));
+  }
+  policy_ = rolePolicyWithUpstream(std::move(policy_), std::move(innerProvider));
+}
+
+void RamRoleArnProvider::resolveBaseCredential(std::string &accessKeyId,
+                                               std::string &accessKeySecret,
+                                               std::string &securityToken,
+                                               std::string &credentialPath) const {
+  if (const auto *upstream = std::get_deleter<RoleUpstream>(policy_)) {
+    Models::CredentialModel inner = upstream->provider->getCredential();
+    accessKeyId = inner.getAccessKeyId();
+    accessKeySecret = inner.getAccessKeySecret();
+    securityToken = inner.getSecurityToken();
+    credentialPath = inner.getCredentialPath();
+    return;
+  }
+  accessKeyId = accessKeyId_;
+  accessKeySecret = accessKeySecret_;
+  securityToken = "";
+  credentialPath = CredentialPath::SOURCE_PARAMS + "," + CredentialPath::TYPE_AK;
+}
+
 int64_t RamRoleArnProvider::getStaleTime(int64_t expiration) const {
   if (expiration <= 0) {
     return getCurrentTime() + 60 * 60;  // Default 1 hour if no expiration
@@ -81,6 +147,12 @@ int64_t RamRoleArnProvider::getStaleTime(int64_t expiration) const {
 }
 
 RefreshResult RamRoleArnProvider::doRefresh() const {
+  std::string accessKeyId;
+  std::string accessKeySecret;
+  std::string securityToken;
+  std::string credentialPath;
+  resolveBaseCredential(accessKeyId, accessKeySecret, securityToken, credentialPath);
+
   Darabonba::Http::Query query = {
       {"Format", "JSON"},
       {"DurationSeconds", std::to_string(durationSeconds_)},
@@ -92,7 +164,8 @@ RefreshResult RamRoleArnProvider::doRefresh() const {
   }
 
   // Build request
-  std::string url = "https://" + stsEndpoint_ + "/";
+  std::string url = AuthUtil::getEndpointUrl(stsEndpoint_) + "/";
+  std::string host = AuthUtil::getEndpointHost(stsEndpoint_);
   auto req = AuthUtil::getNewRequest(url);
   req.setQuery(std::move(query));
   req.setMethod("POST");
@@ -101,7 +174,7 @@ RefreshResult RamRoleArnProvider::doRefresh() const {
   std::string utcDate = gmt_datetime();
   std::string nonce = Darabonba::Core::uuid();
 
-  req.getHeaders()["host"] = stsEndpoint_;
+  req.getHeaders()["host"] = host;
   req.getHeaders()["x-acs-action"] = "AssumeRole";
   req.getHeaders()["x-acs-version"] = "2015-04-01";
   req.getHeaders()["x-acs-date"] = utcDate;
@@ -113,13 +186,18 @@ RefreshResult RamRoleArnProvider::doRefresh() const {
   // Build canonical request string
   std::string canonicalQueryString = std::string(req.getQuery());
   std::string canonicalHeaders =
-      "host:" + stsEndpoint_ + "\n" + "x-acs-action:AssumeRole\n" +
+      "host:" + host + "\n" + "x-acs-action:AssumeRole\n" +
       "x-acs-content-sha256:"
       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n" +
       "x-acs-date:" + utcDate + "\n" + "x-acs-signature-nonce:" + nonce + "\n" +
       "x-acs-version:2015-04-01";
   std::string signedHeaders = "host;x-acs-action;x-acs-content-sha256;x-acs-"
                               "date;x-acs-signature-nonce;x-acs-version";
+  if (!securityToken.empty()) {
+    req.getHeaders()["x-acs-security-token"] = securityToken;
+    canonicalHeaders += "\nx-acs-security-token:" + securityToken;
+    signedHeaders += ";x-acs-security-token";
+  }
   std::string hashedRequestPayload = "e3b0c44298fc1c149afbf4c8996fb92427ae41e46"
                                      "49b934ca495991b7852b855"; // empty body
 
@@ -140,11 +218,11 @@ RefreshResult RamRoleArnProvider::doRefresh() const {
   // Calculate signature
   std::string signature = Darabonba::Encode::Encoder::hexEncode(
       Darabonba::Signature::Signer::HmacSHA256Sign(
-          stringToSign, accessKeySecret_));
+          stringToSign, accessKeySecret));
 
   // Build Authorization Header
   std::string authorization =
-      "ACS3-HMAC-SHA256 Credential=" + accessKeyId_ +
+      "ACS3-HMAC-SHA256 Credential=" + accessKeyId +
       ",SignedHeaders=" + signedHeaders + ",Signature=" + signature;
   req.getHeaders()["Authorization"] = authorization;
 
@@ -171,7 +249,9 @@ RefreshResult RamRoleArnProvider::doRefresh() const {
       .setAccessKeySecret(credential["AccessKeySecret"].get<std::string>())
       .setSecurityToken(credential["SecurityToken"].get<std::string>())
       .setType(Constant::RAM_ROLE_ARN)
-      .setProviderName(getProviderName());
+      .setProviderName(getProviderName())
+      .setCredentialPath(CredentialPath::appendAction(
+          credentialPath, CredentialPath::ACTION_ASSUME_ROLE, CredentialPath::TYPE_STS));
 
   // Calculate stale time (expiration - 15 minutes)
   int64_t staleTime = getStaleTime(expiration);

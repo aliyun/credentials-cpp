@@ -4,10 +4,13 @@
 #include <darabonba/Core.hpp>
 
 #include <alibabacloud/credentials/AuthUtil.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/provider/OIDCRoleArnProvider.hpp>
 
 namespace AlibabaCloud {
 namespace Credentials {
+
+const std::string Constant::ENV_OIDC_TOKEN = "ALIBABA_CLOUD_OIDC_TOKEN";
 
 OIDCRoleArnProvider::OIDCRoleArnProvider(std::shared_ptr<Models::Config> config,
                                          StaleValueBehavior behavior,
@@ -19,7 +22,7 @@ OIDCRoleArnProvider::OIDCRoleArnProvider(std::shared_ptr<Models::Config> config,
       oidcProviderArn_(config->hasOidcProviderArn() && !config->getOidcProviderArn().empty()
                            ? config->getOidcProviderArn()
                            : Darabonba::Env::getEnv(Constant::ENV_OIDC_PROVIDER_ARN)),
-      oidcTokenFilePath_(config->hasOidcTokenFilePath() && !config->getOidcTokenFilePath().empty()
+      oidcTokenInput_(config->hasOidcTokenFilePath() && !config->getOidcTokenFilePath().empty()
                              ? config->getOidcTokenFilePath()
                              : Darabonba::Env::getEnv(Constant::ENV_OIDC_TOKEN_FILE)),
       roleSessionName_(config->hasRoleSessionName() && !config->getRoleSessionName().empty()
@@ -48,7 +51,19 @@ OIDCRoleArnProvider::OIDCRoleArnProvider(std::shared_ptr<Models::Config> config,
   if (oidcProviderArn_.empty()) {
     throw CredentialException(std::string("OIDCProviderArn cannot be empty."));
   }
-  if (oidcTokenFilePath_.empty()) {
+
+  const std::string configuredToken = config->getOidcToken();
+  const std::string envToken = Darabonba::Env::getEnv(Constant::ENV_OIDC_TOKEN);
+  if (!configuredToken.empty()) {
+    oidcTokenInput_ = configuredToken;
+    tokenInput_ = TokenInput::ConfiguredToken;
+  } else if (!envToken.empty()) {
+    oidcTokenInput_ = envToken;
+    tokenInput_ = TokenInput::EnvironmentToken;
+  } else if (!config->getOidcTokenFilePath().empty()) {
+    tokenInput_ = TokenInput::ConfiguredFile;
+  }
+  if (oidcTokenInput_.empty()) {
     throw CredentialException(std::string("OIDCTokenFilePath cannot be empty."));
   }
 }
@@ -63,10 +78,25 @@ OIDCRoleArnProvider::OIDCRoleArnProvider(const std::string &roleArn,
                                          const std::string &stsEndpoint,
                                          StaleValueBehavior behavior,
                                          std::shared_ptr<PrefetchStrategy> strategy)
+    : OIDCRoleArnProvider(roleArn, oidcProviderArn, oidcTokenFilePath, roleSessionName,
+                          std::move(policy), durationSeconds, regionId, stsEndpoint,
+                          behavior, std::move(strategy), "") {}
+
+OIDCRoleArnProvider::OIDCRoleArnProvider(const std::string &roleArn,
+                                         const std::string &oidcProviderArn,
+                                         const std::string &oidcTokenFilePath,
+                                         const std::string &roleSessionName,
+                                         std::shared_ptr<std::string> policy,
+                                         int64_t durationSeconds,
+                                         const std::string &regionId,
+                                         const std::string &stsEndpoint,
+                                         StaleValueBehavior behavior,
+                                         std::shared_ptr<PrefetchStrategy> strategy,
+                                         const std::string &oidcToken)
     : RefreshableProvider(behavior, strategy),
       roleArn_(roleArn),
       oidcProviderArn_(oidcProviderArn),
-      oidcTokenFilePath_(oidcTokenFilePath),
+      oidcTokenInput_(oidcTokenFilePath),
       roleSessionName_(roleSessionName.empty() ? "credentials-cpp-session" : roleSessionName),
       policy_(policy),
       durationSeconds_(durationSeconds > 0 ? durationSeconds : 3600),
@@ -81,7 +111,13 @@ OIDCRoleArnProvider::OIDCRoleArnProvider(const std::string &roleArn,
   if (oidcProviderArn_.empty()) {
     throw CredentialException(std::string("OIDCProviderArn cannot be empty."));
   }
-  if (oidcTokenFilePath_.empty()) {
+  if (!oidcToken.empty()) {
+    oidcTokenInput_ = oidcToken;
+    tokenInput_ = TokenInput::ConfiguredToken;
+  } else {
+    tokenInput_ = TokenInput::ConfiguredFile;
+  }
+  if (oidcTokenInput_.empty()) {
     throw CredentialException(std::string("OIDCTokenFilePath cannot be empty."));
   }
 }
@@ -94,13 +130,20 @@ int64_t OIDCRoleArnProvider::getStaleTime(int64_t expiration) const {
 }
 
 RefreshResult OIDCRoleArnProvider::doRefresh() const {
-  std::ifstream ifs(oidcTokenFilePath_);
-  if (!ifs) {
-    throw CredentialException(std::string("Can't open ") + oidcTokenFilePath_);
+  const bool isFile = tokenInput_ == TokenInput::ConfiguredFile || tokenInput_ == TokenInput::EnvironmentFile;
+  const bool isConfigured = tokenInput_ == TokenInput::ConfiguredFile || tokenInput_ == TokenInput::ConfiguredToken;
+  std::string tokenSource = isConfigured ? CredentialPath::SOURCE_PARAMS : CredentialPath::SOURCE_ENV;
+  std::string oidcToken = isFile ? "" : oidcTokenInput_;
+  if (isFile) {
+    tokenSource += "," + CredentialPath::SOURCE_OIDC_FILE;
+    std::ifstream ifs(oidcTokenInput_);
+    if (!ifs) {
+      throw CredentialException(std::string("Can't open ") + oidcTokenInput_);
+    }
+    oidcToken.assign((std::istreambuf_iterator<char>(ifs)),
+                     (std::istreambuf_iterator<char>()));
+    ifs.close();
   }
-  std::string oidcToken((std::istreambuf_iterator<char>(ifs)),
-                        (std::istreambuf_iterator<char>()));
-  ifs.close();
 
   // V3 format: business parameters in Query
   Darabonba::Http::Query query = {
@@ -116,7 +159,8 @@ RefreshResult OIDCRoleArnProvider::doRefresh() const {
   }
 
   // Build request
-  std::string url = "https://" + stsEndpoint_ + "/";
+  std::string url = AuthUtil::getEndpointUrl(stsEndpoint_) + "/";
+  std::string host = AuthUtil::getEndpointHost(stsEndpoint_);
   auto req = AuthUtil::getNewRequest(url);
   req.setQuery(std::move(query));
   req.setMethod("POST");
@@ -125,7 +169,7 @@ RefreshResult OIDCRoleArnProvider::doRefresh() const {
   std::string utcDate = gmt_datetime();
   std::string nonce = Darabonba::Core::uuid();
 
-  req.getHeaders()["host"] = stsEndpoint_;
+  req.getHeaders()["host"] = host;
   req.getHeaders()["x-acs-action"] = "AssumeRoleWithOIDC";
   req.getHeaders()["x-acs-version"] = "2015-04-01";
   req.getHeaders()["x-acs-date"] = utcDate;
@@ -151,7 +195,9 @@ RefreshResult OIDCRoleArnProvider::doRefresh() const {
       .setAccessKeySecret(credential["AccessKeySecret"].get<std::string>())
       .setSecurityToken(credential["SecurityToken"].get<std::string>())
       .setType(Constant::OIDC_ROLE_ARN)
-      .setProviderName(getProviderName());
+      .setProviderName(getProviderName())
+      .setCredentialPath(CredentialPath::appendAction(
+          tokenSource, CredentialPath::ACTION_OIDC, CredentialPath::TYPE_STS));
 
   // Calculate stale time (expiration - 15 minutes)
   int64_t staleTime = getStaleTime(expiration);

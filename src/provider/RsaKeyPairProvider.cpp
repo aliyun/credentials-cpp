@@ -1,6 +1,7 @@
 #include <fstream>
 
 #include <alibabacloud/credentials/AuthUtil.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Exception.hpp>
 #include <alibabacloud/credentials/provider/RsaKeyPairProvider.hpp>
 #include <darabonba/Core.hpp>
@@ -30,7 +31,7 @@ RsaKeyPairProvider::RsaKeyPairProvider(std::shared_ptr<Models::Config> config,
                                        std::shared_ptr<PrefetchStrategy> strategy)
     : RefreshableProvider(behavior, strategy),
       publicKeyId_(config->getPublicKeyId()),
-      privateKey_(config->hasPrivateKeyFile() ? readPrivateKeyFromFile(config->getPrivateKeyFile()) : ""),
+      privateKey_(CredentialPath::SOURCE_RSA_FILE + readPrivateKeyFromFile(config->getPrivateKeyFile())),
       durationSeconds_(config->getDurationSeconds() > 0 ? config->getDurationSeconds() : 3600),
       regionId_(config->getRegionId().empty() ? "cn-hangzhou" : config->getRegionId()),
       stsEndpoint_(config->getStsEndpoint().empty() ? "sts.aliyuncs.com" : config->getStsEndpoint()),
@@ -39,7 +40,7 @@ RsaKeyPairProvider::RsaKeyPairProvider(std::shared_ptr<Models::Config> config,
   if (publicKeyId_.empty()) {
     throw CredentialException(std::string("PublicKeyId cannot be empty."));
   }
-  if (privateKey_.empty()) {
+  if (privateKey_.size() <= 1) {
     throw CredentialException(std::string("PrivateKey cannot be empty."));
   }
 }
@@ -53,7 +54,7 @@ RsaKeyPairProvider::RsaKeyPairProvider(const std::string &publicKeyId,
                                        std::shared_ptr<PrefetchStrategy> strategy)
     : RefreshableProvider(behavior, strategy),
       publicKeyId_(publicKeyId),
-      privateKey_(privateKey),
+      privateKey_(CredentialPath::SOURCE_PARAMS + privateKey),
       durationSeconds_(durationSeconds > 0 ? durationSeconds : 3600),
       regionId_(regionId.empty() ? "cn-hangzhou" : regionId),
       stsEndpoint_(stsEndpoint.empty() ? "sts.aliyuncs.com" : stsEndpoint),
@@ -62,7 +63,7 @@ RsaKeyPairProvider::RsaKeyPairProvider(const std::string &publicKeyId,
   if (publicKeyId_.empty()) {
     throw CredentialException(std::string("PublicKeyId cannot be empty."));
   }
-  if (privateKey_.empty()) {
+  if (privateKey_.size() <= 1) {
     throw CredentialException(std::string("PrivateKey cannot be empty."));
   }
 }
@@ -92,11 +93,11 @@ RefreshResult RsaKeyPairProvider::doRefresh() const {
   std::string stringToSign = "GET&%2F&" + std::string(query);
   std::string signature = Darabonba::Encode::Encoder::toString(
       Darabonba::Signature::Signer::HmacSHA1Sign(
-          stringToSign, privateKey_));
+          stringToSign, privateKey_.substr(1)));
   query.emplace("Signature", signature);
 
   // 使用 getNewRequest 创建带 User-Agent 的请求
-  const std::string url = "https://" + stsEndpoint_ + "/";
+  const std::string url = AuthUtil::getEndpointUrl(stsEndpoint_) + "/";
   auto req = AuthUtil::getNewRequest(url);
   req.setQuery(std::move(query));
 
@@ -120,7 +121,9 @@ RefreshResult RsaKeyPairProvider::doRefresh() const {
   cred.setAccessKeyId(sessionAccessKey["SessionAccessKeyId"].get<std::string>())
       .setAccessKeySecret(sessionAccessKey["SessionAccessKeySecret"].get<std::string>())
       .setType(Constant::RSA_KEY_PAIR)
-      .setProviderName(getProviderName());
+      .setProviderName(getProviderName())
+      .setCredentialPath(CredentialPath::appendAction(
+          privateKey_.substr(0, 1), CredentialPath::ACTION_RSA, CredentialPath::TYPE_AK));
 
   // Calculate stale time (expiration - 15 minutes)
   int64_t staleTime = getStaleTime(expiration);

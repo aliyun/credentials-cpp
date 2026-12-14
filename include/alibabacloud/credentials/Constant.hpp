@@ -50,6 +50,7 @@ public:
   static const std::string ENV_ROLE_ARN;
   static const std::string ENV_OIDC_PROVIDER_ARN;
   static const std::string ENV_OIDC_TOKEN_FILE;
+  static const std::string ENV_OIDC_TOKEN;
   static const std::string ENV_ROLE_SESSION_NAME;
   
   // Cloud SSO Environment Variables

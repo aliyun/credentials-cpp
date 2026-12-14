@@ -54,6 +54,7 @@ protected:
 
 private:
   std::string publicKeyId_;
+  // The first character records the origin of the following private key.
   std::string privateKey_;
   int64_t durationSeconds_ = 3600;
   std::string regionId_ = "cn-hangzhou";

@@ -78,6 +78,24 @@ public:
    * @return C++ version (e.g., "11", "14", "17", "20")
    */
   static std::string getCppVersion();
+
+  /**
+   * @brief Resolve a full base URL from an endpoint value.
+   *
+   * Accepts either a bare host (for example "sts.aliyuncs.com"), in which case
+   * "https://" is prepended, or an endpoint that already carries a scheme
+   * (for example "http://127.0.0.1:8080") which is returned unchanged. A
+   * trailing slash is trimmed so callers can append paths consistently.
+   */
+  static std::string getEndpointUrl(const std::string& endpoint);
+
+  /**
+   * @brief Resolve the host (and optional port) part of an endpoint value.
+   *
+   * Strips a leading "scheme://" from the endpoint so the value can be used in
+   * the HTTP Host header.
+   */
+  static std::string getEndpointHost(const std::string& endpoint);
 };
 
 } // namespace Credentials

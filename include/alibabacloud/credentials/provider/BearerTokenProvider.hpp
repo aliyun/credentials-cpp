@@ -5,6 +5,7 @@
 #include <string>
 
 #include <alibabacloud/credentials/Constant.hpp>
+#include <alibabacloud/credentials/CredentialPath.hpp>
 #include <alibabacloud/credentials/Model.hpp>
 #include <alibabacloud/credentials/provider/Provider.hpp>
 
@@ -13,10 +14,16 @@ namespace Credentials {
 class ALIBABACLOUD_CREDENTIALS_EXPORT BearerTokenProvider : public Provider {
 public:
   BearerTokenProvider(std::shared_ptr<Models::Config> config) {
-    credential_.setBearerToken(config->getBearerToken()).setType(Constant::BEARER);
+    credential_.setBearerToken(config->getBearerToken())
+        .setType(Constant::BEARER)
+        .setCredentialPath(CredentialPath::SOURCE_PARAMS + "," +
+                           CredentialPath::TYPE_BEARER);
   }
   BearerTokenProvider(const std::string &bearToken) {
-    credential_.setBearerToken(bearToken).setType(Constant::BEARER);
+    credential_.setBearerToken(bearToken)
+        .setType(Constant::BEARER)
+        .setCredentialPath(CredentialPath::SOURCE_PARAMS + "," +
+                           CredentialPath::TYPE_BEARER);
   }
 
   virtual ~BearerTokenProvider() {}
