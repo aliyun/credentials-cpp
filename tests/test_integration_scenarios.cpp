@@ -3,6 +3,8 @@
 #include <alibabacloud/credentials/provider/AccessKeyProvider.hpp>
 #include <alibabacloud/credentials/provider/BearerTokenProvider.hpp>
 #include <alibabacloud/credentials/provider/StsProvider.hpp>
+#include <alibabacloud/credentials/provider/OIDCRoleArnProvider.hpp>
+#include <alibabacloud/credentials/provider/RamRoleArnProvider.hpp>
 #include <alibabacloud/credentials/Constant.hpp>
 #include <vector>
 #include <thread>
@@ -573,20 +575,18 @@ TEST_F(OIDCIntegrationTest, AssumeRoleWithTemporaryCredentials) {
       .setRoleArn(roleArn_)
       .setOidcProviderArn(oidcProviderArn_)
       .setOidcTokenFilePath(oidcTokenFile_);
-  Client oidc(source);
+  auto provider = std::make_shared<OIDCRoleArnProvider>(std::make_shared<Models::Config>(source));
+  Client oidc(provider);
   const auto first = exchange(oidc);
   ASSERT_FALSE(first.getSecurityToken().empty());
 
   Models::Config config;
   config.setType(Constant::RAM_ROLE_ARN)
-      .setAccessKeyId(first.getAccessKeyId())
-      .setAccessKeySecret(first.getAccessKeySecret())
-      .setSecurityToken(first.getSecurityToken())
       .setRoleArn(target)
       .setRoleSessionName("credentials-cpp-chain")
       .setRoleSessionExpiration(900)
       .setExternalId("for-test");
-  Client role(config);
+  Client role(std::make_shared<RamRoleArnProvider>(config, provider));
   const auto second = exchange(role);
   EXPECT_EQ(Constant::RAM_ROLE_ARN, second.getType());
   EXPECT_FALSE(second.getAccessKeyId().empty());

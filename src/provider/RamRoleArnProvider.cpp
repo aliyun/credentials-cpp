@@ -74,6 +74,23 @@ RamRoleArnProvider::RamRoleArnProvider(std::shared_ptr<Models::Config> config,
   }
 }
 
+RamRoleArnProvider::RamRoleArnProvider(const Models::Config &config,
+                                       std::shared_ptr<Provider> innerProvider,
+                                       StaleValueBehavior behavior,
+                                       std::shared_ptr<PrefetchStrategy> strategy)
+    : RamRoleArnProvider(std::make_shared<Models::Config>(config), behavior,
+                         std::move(strategy)) {
+  if (!innerProvider) {
+    throw CredentialException(std::string("Inner provider cannot be null."));
+  }
+  if (!accessKeyId_.empty() || !accessKeySecret_.empty() ||
+      !config.getSecurityToken().empty()) {
+    throw CredentialException(std::string("Use either source credentials or an inner provider."));
+  }
+  policy_ = rolePolicyWithOptions(std::move(policy_), std::move(innerProvider),
+                                  config.getExternalId());
+}
+
 RamRoleArnProvider::RamRoleArnProvider(const std::string &accessKeyId,
                                        const std::string &accessKeySecret,
                                        const std::string &roleArn,
