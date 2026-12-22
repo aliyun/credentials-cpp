@@ -1,6 +1,7 @@
 #include <alibabacloud/credentials/Exception.hpp>
 #include <alibabacloud/credentials/provider/OIDCRoleArnProvider.hpp>
 #include <alibabacloud/credentials/provider/RamRoleArnProvider.hpp>
+#include <alibabacloud/credentials/provider/StsProvider.hpp>
 #include <darabonba/Core.hpp>
 #include <darabonba/encode/Encoder.hpp>
 #include <darabonba/signature/Signer.hpp>
@@ -57,11 +58,12 @@ std::string sha256(const std::string &value) {
 std::string authorizationFor(const Request &request,
                              const Darabonba::Http::Query &query) {
   const std::string names[] = {"host", "x-acs-action", "x-acs-content-sha256",
-                               "x-acs-date", "x-acs-signature-nonce",
+                               "x-acs-date", "x-acs-security-token", "x-acs-signature-nonce",
                                "x-acs-version"};
   std::string canonicalHeaders;
   std::string signedHeaders;
   for (const auto &name : names) {
+    if (!request.getHeaders().count(name)) continue;
     canonicalHeaders += name + ":" + request.getHeaders().at(name) + "\n";
     if (!signedHeaders.empty()) {
       signedHeaders += ";";
@@ -120,7 +122,8 @@ protected:
 
   std::unique_ptr<Provider>
   provider(bool oidc, const std::string &endpoint = "sts.aliyuncs.com",
-           const std::string &policy = "") {
+           const std::string &policy = "", const std::string &externalId = "",
+           const std::string &token = "") {
     auto config = std::make_shared<Models::Config>();
     config->setAccessKeyId("test-ak")
         .setAccessKeySecret("test-secret")
@@ -131,6 +134,7 @@ protected:
         .setStsEndpoint(endpoint)
         .setConnectTimeout(1500)
         .setTimeout(2500);
+    config->setExternalId(externalId).setSecurityToken(token);
     if (!policy.empty()) {
       config->setPolicy(policy);
     }
@@ -189,6 +193,47 @@ TEST_F(StsProviderTest, RamParsesSuccessfulJsonWithoutCodeAndSignsFormat) {
     };
     expectCredential(provider(false, endpoint)->getCredential(), false);
   }
+}
+
+TEST_F(StsProviderTest, ExternalIdIsSignedOnlyForAssumeRole) {
+  const auto fallback = responder;
+  for (bool temporary : {false, true}) {
+    responder = [&, temporary](Request &request, const Json &runtime) {
+      EXPECT_EQ("tenant+1/example", request.getQuery().at("ExternalId"));
+      EXPECT_EQ(temporary ? 1u : 0u, request.getHeaders().count("x-acs-security-token"));
+      EXPECT_EQ(authorizationFor(request, request.getQuery()),
+                request.getHeaders().at("Authorization"));
+      return fallback(request, runtime);
+    };
+    expectCredential(provider(false, "sts.aliyuncs.com", "", "tenant+1/example",
+                              temporary ? "session-token" : "")->getCredential(), false);
+  }
+  responder = [&](Request &request, const Json &runtime) {
+    EXPECT_EQ(0u, request.getQuery().count("ExternalId"));
+    return fallback(request, runtime);
+  };
+  expectCredential(provider(true, "sts.aliyuncs.com", "", "ignored")->getCredential(), true);
+  expectCredential(provider(false)->getCredential(), false);
+}
+
+TEST_F(StsProviderTest, ComposedProviderSignsExternalIdAndSession) {
+  const auto fallback = responder;
+  responder = [&](Request &request, const Json &runtime) {
+    EXPECT_EQ("for-test", request.getQuery().at("ExternalId"));
+    EXPECT_EQ("session-token", request.getHeaders().at("x-acs-security-token"));
+    EXPECT_EQ(authorizationFor(request, request.getQuery()),
+              request.getHeaders().at("Authorization"));
+    return fallback(request, runtime);
+  };
+  Models::Config config;
+  config.setRoleArn("acs:ram::123456789012:role/test-role")
+      .setConnectTimeout(1500).setTimeout(2500).setExternalId("for-test");
+  auto source = std::make_shared<StsProvider>("test-ak", "test-secret", "session-token");
+  RamRoleArnProvider role(config, source);
+  expectCredential(role.getCredential(), false);
+  EXPECT_THROW(RamRoleArnProvider(config, nullptr), CredentialException);
+  config.setAccessKeyId("conflicting-source");
+  EXPECT_THROW(RamRoleArnProvider(config, source), CredentialException);
 }
 
 TEST_F(StsProviderTest, PoliciesRemainInQueryAndRamSignature) {

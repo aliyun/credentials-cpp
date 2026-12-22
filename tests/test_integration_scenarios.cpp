@@ -3,6 +3,8 @@
 #include <alibabacloud/credentials/provider/AccessKeyProvider.hpp>
 #include <alibabacloud/credentials/provider/BearerTokenProvider.hpp>
 #include <alibabacloud/credentials/provider/StsProvider.hpp>
+#include <alibabacloud/credentials/provider/OIDCRoleArnProvider.hpp>
+#include <alibabacloud/credentials/provider/RamRoleArnProvider.hpp>
 #include <alibabacloud/credentials/Constant.hpp>
 #include <vector>
 #include <thread>
@@ -446,6 +448,16 @@ protected:
     oidcTokenFile_ = Darabonba::Env::getEnv("ALIBABA_CLOUD_OIDC_TOKEN_FILE");
   }
 
+  Models::CredentialModel exchange(Client &client) {
+    try {
+      return client.getCredential();
+    } catch (...) {
+      // Exceptions can contain signed URLs or raw STS responses.
+      ADD_FAILURE() << "STS credential exchange failed";
+      return Models::CredentialModel();
+    }
+  }
+
   bool hasOidcEnvVars() const {
     return !roleArn_.empty() && !oidcProviderArn_.empty() && !oidcTokenFile_.empty();
   }
@@ -476,7 +488,7 @@ TEST_F(OIDCIntegrationTest, OIDCShouldOk) {
   EXPECT_EQ("oidc_role_arn", client.getType());
 
   // Get credential
-  auto credential = client.getCredential();
+  auto credential = exchange(client);
 
   // Verify credential
   EXPECT_FALSE(credential.empty());
@@ -501,7 +513,7 @@ TEST_F(OIDCIntegrationTest, OIDCWithDefaultSessionName) {
   Client client(config);
   EXPECT_EQ("oidc_role_arn", client.getType());
 
-  auto credential = client.getCredential();
+  auto credential = exchange(client);
   EXPECT_FALSE(credential.empty());
   EXPECT_EQ("oidc_role_arn", credential.getType());
   EXPECT_FALSE(credential.getSecurityToken().empty());
@@ -522,8 +534,8 @@ TEST_F(OIDCIntegrationTest, OIDCCredentialRefresh) {
   Client client(config);
 
   // Get credential twice, should work without issues
-  auto credential1 = client.getCredential();
-  auto credential2 = client.getCredential();
+  auto credential1 = exchange(client);
+  auto credential2 = exchange(client);
 
   EXPECT_FALSE(credential1.empty());
   EXPECT_FALSE(credential2.empty());
@@ -547,7 +559,38 @@ TEST_F(OIDCIntegrationTest, OIDCWithCustomDuration) {
   Client client(config);
   EXPECT_EQ("oidc_role_arn", client.getType());
 
-  auto credential = client.getCredential();
+  auto credential = exchange(client);
   EXPECT_FALSE(credential.empty());
   EXPECT_FALSE(credential.getSecurityToken().empty());
+}
+
+TEST_F(OIDCIntegrationTest, AssumeRoleWithTemporaryCredentials) {
+  const auto target = Darabonba::Env::getEnv("SDK_CI_TARGET_ROLE_ARN");
+  if (!hasOidcEnvVars() || target.empty()) {
+    GTEST_SKIP() << "OIDC and target role configuration required";
+  }
+  ASSERT_NE(roleArn_, target);
+  Models::Config source;
+  source.setType(Constant::OIDC_ROLE_ARN)
+      .setRoleArn(roleArn_)
+      .setOidcProviderArn(oidcProviderArn_)
+      .setOidcTokenFilePath(oidcTokenFile_);
+  auto provider = std::make_shared<OIDCRoleArnProvider>(std::make_shared<Models::Config>(source));
+  Client oidc(provider);
+  const auto first = exchange(oidc);
+  ASSERT_FALSE(first.getSecurityToken().empty());
+
+  Models::Config config;
+  config.setType(Constant::RAM_ROLE_ARN)
+      .setRoleArn(target)
+      .setRoleSessionName("credentials-cpp-chain")
+      .setRoleSessionExpiration(900)
+      .setExternalId("for-test");
+  Client role(std::make_shared<RamRoleArnProvider>(config, provider));
+  const auto second = exchange(role);
+  EXPECT_EQ(Constant::RAM_ROLE_ARN, second.getType());
+  EXPECT_FALSE(second.getAccessKeyId().empty());
+  EXPECT_FALSE(second.getAccessKeySecret().empty());
+  EXPECT_FALSE(second.getSecurityToken().empty());
+  EXPECT_FALSE(first.getSecurityToken() == second.getSecurityToken());
 }

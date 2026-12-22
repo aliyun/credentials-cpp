@@ -20,6 +20,13 @@ public:
                      StaleValueBehavior behavior = StaleValueBehavior::STRICT_,
                      std::shared_ptr<PrefetchStrategy> strategy = std::make_shared<NonBlockingPrefetch>());
 
+  // Resolve the source on every refresh. The config supplies role options
+  // (including ExternalId) and must not also specify source credentials.
+  RamRoleArnProvider(const Models::Config &config,
+                     std::shared_ptr<Provider> innerProvider,
+                     StaleValueBehavior behavior = StaleValueBehavior::STRICT_,
+                     std::shared_ptr<PrefetchStrategy> strategy = std::make_shared<NonBlockingPrefetch>());
+
   RamRoleArnProvider(const std::string &accessKeyId,
                      const std::string &accessKeySecret,
                      const std::string &roleArn,

@@ -18,18 +18,21 @@
 namespace AlibabaCloud {
 namespace Credentials {
 namespace {
-// The policy pointer keeps the composed provider alive without extending the
-// exported provider's layout. The visible pointer still denotes the policy.
-struct RoleUpstream {
+// Keep optional AssumeRole state in the existing policy control block without
+// changing the exported provider layout. The pointer still denotes the policy.
+struct RoleOptions {
   std::shared_ptr<std::string> policy;
   std::shared_ptr<Provider> provider;
+  std::string externalId;
   void operator()(std::string *) const {}
 };
 
-std::shared_ptr<std::string> rolePolicyWithUpstream(
-    std::shared_ptr<std::string> policy, std::shared_ptr<Provider> upstream) {
+std::shared_ptr<std::string> rolePolicyWithOptions(
+    std::shared_ptr<std::string> policy, std::shared_ptr<Provider> upstream,
+    const std::string &externalId = "") {
   auto *value = policy.get();
-  return std::shared_ptr<std::string>(value, RoleUpstream{std::move(policy), std::move(upstream)});
+  return std::shared_ptr<std::string>(
+      value, RoleOptions{std::move(policy), std::move(upstream), externalId});
 }
 } // namespace
 
@@ -58,12 +61,34 @@ RamRoleArnProvider::RamRoleArnProvider(std::shared_ptr<Models::Config> config,
       enableVpc_(config->hasEnableVpc() ? config->getEnableVpc() : false),
       connectTimeout_(config->hasConnectTimeout() ? config->getConnectTimeout() : 10000),
       readTimeout_(config->hasTimeout() ? config->getTimeout() : 5000) {
+  std::shared_ptr<Provider> source;
   if (!config->getSecurityToken().empty()) {
-    policy_ = rolePolicyWithUpstream(std::move(policy_), std::make_shared<StsProvider>(config));
+    source = std::make_shared<StsProvider>(config);
+  }
+  if (source || !config->getExternalId().empty()) {
+    policy_ = rolePolicyWithOptions(std::move(policy_), std::move(source),
+                                    config->getExternalId());
   }
   if (roleArn_.empty()) {
     throw CredentialException(std::string("RoleArn cannot be empty."));
   }
+}
+
+RamRoleArnProvider::RamRoleArnProvider(const Models::Config &config,
+                                       std::shared_ptr<Provider> innerProvider,
+                                       StaleValueBehavior behavior,
+                                       std::shared_ptr<PrefetchStrategy> strategy)
+    : RamRoleArnProvider(std::make_shared<Models::Config>(config), behavior,
+                         std::move(strategy)) {
+  if (!innerProvider) {
+    throw CredentialException(std::string("Inner provider cannot be null."));
+  }
+  if (!accessKeyId_.empty() || !accessKeySecret_.empty() ||
+      !config.getSecurityToken().empty()) {
+    throw CredentialException(std::string("Use either source credentials or an inner provider."));
+  }
+  policy_ = rolePolicyWithOptions(std::move(policy_), std::move(innerProvider),
+                                  config.getExternalId());
 }
 
 RamRoleArnProvider::RamRoleArnProvider(const std::string &accessKeyId,
@@ -118,14 +143,15 @@ RamRoleArnProvider::RamRoleArnProvider(std::shared_ptr<Provider> innerProvider,
   if (!innerProvider) {
     throw CredentialException(std::string("Inner provider cannot be null."));
   }
-  policy_ = rolePolicyWithUpstream(std::move(policy_), std::move(innerProvider));
+  policy_ = rolePolicyWithOptions(std::move(policy_), std::move(innerProvider));
 }
 
 void RamRoleArnProvider::resolveBaseCredential(std::string &accessKeyId,
                                                std::string &accessKeySecret,
                                                std::string &securityToken,
                                                std::string &credentialPath) const {
-  if (const auto *upstream = std::get_deleter<RoleUpstream>(policy_)) {
+  const auto *upstream = std::get_deleter<RoleOptions>(policy_);
+  if (upstream && upstream->provider) {
     Models::CredentialModel inner = upstream->provider->getCredential();
     accessKeyId = inner.getAccessKeyId();
     accessKeySecret = inner.getAccessKeySecret();
@@ -159,6 +185,10 @@ RefreshResult RamRoleArnProvider::doRefresh() const {
       {"RoleArn", roleArn_},
       {"RoleSessionName", roleSessionName_},
   };
+  const auto *options = std::get_deleter<RoleOptions>(policy_);
+  if (options && !options->externalId.empty()) {
+    query.emplace("ExternalId", options->externalId);
+  }
   if (policy_) {
     query.emplace("Policy", *policy_);
   }
@@ -189,15 +219,16 @@ RefreshResult RamRoleArnProvider::doRefresh() const {
       "host:" + host + "\n" + "x-acs-action:AssumeRole\n" +
       "x-acs-content-sha256:"
       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n" +
-      "x-acs-date:" + utcDate + "\n" + "x-acs-signature-nonce:" + nonce + "\n" +
-      "x-acs-version:2015-04-01";
-  std::string signedHeaders = "host;x-acs-action;x-acs-content-sha256;x-acs-"
-                              "date;x-acs-signature-nonce;x-acs-version";
+      "x-acs-date:" + utcDate;
+  std::string signedHeaders = "host;x-acs-action;x-acs-content-sha256;x-acs-date";
+  // The session token sorts before the nonce and version in ACS3.
   if (!securityToken.empty()) {
     req.getHeaders()["x-acs-security-token"] = securityToken;
     canonicalHeaders += "\nx-acs-security-token:" + securityToken;
     signedHeaders += ";x-acs-security-token";
   }
+  canonicalHeaders += "\nx-acs-signature-nonce:" + nonce + "\nx-acs-version:2015-04-01";
+  signedHeaders += ";x-acs-signature-nonce;x-acs-version";
   std::string hashedRequestPayload = "e3b0c44298fc1c149afbf4c8996fb92427ae41e46"
                                      "49b934ca495991b7852b855"; // empty body
 
